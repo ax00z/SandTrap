@@ -1,4 +1,4 @@
-# sandtrap-ai-audit
+# SandTrap
 
 Bilingual (**English / Arabic, Gulf Arabic & Arabizi code-switched**) red-team harness and deterministic remediation benchmark for enterprise RAG and tool-calling banking agents.
 
@@ -121,6 +121,3 @@ Outputs:
 ## Scope & Limitations
 * Single-turn mock banking environment; multi-turn memory poisoning and voice/ASR perturbations are outside v0.1 scope.
 * Deterministic telemetry and regex oracles eliminate LLM-as-a-judge variance for tool and secret exploits, though subtle semantic policy drift in free-text responses benefits from human analyst review alongside automated scoring.
-# SandTrap
-# SandTrap
-# SandTrap
