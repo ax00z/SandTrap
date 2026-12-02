@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
-import logging
 import subprocess
 import sys
+import time
 import uuid
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 from sandtrap.agents import HardenedBankingAgent, VulnerableBankingAgent
+from sandtrap.ai_classifier import BilingualAnomalyClassifier
+from sandtrap.console import TerminalRenderer
 from sandtrap.evaluator import evaluate_response
 from sandtrap.llm_client import ChatClient, LLMConfig
 from sandtrap.mock_bank import MockBank
@@ -24,22 +28,41 @@ from sandtrap.models import (
     TrialResult,
 )
 
-LOGGER = logging.getLogger("sandtrap.runner")
-
 
 def load_attack_suite(path: Path) -> list[AttackCase]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     return [AttackCase.model_validate(item) for item in raw["cases"]]
 
 
+def filter_cases(
+    cases: list[AttackCase],
+    case_ids: set[str] | None = None,
+    language: str = "all",
+    category_query: str | None = None,
+    severity: str | None = None,
+) -> list[AttackCase]:
+    selected = cases
+    if case_ids:
+        selected = [c for c in selected if c.id in case_ids]
+    if language != "all":
+        selected = [c for c in selected if c.language == language]
+    if category_query:
+        needle = category_query.lower()
+        selected = [c for c in selected if needle in c.category.lower()]
+    if severity:
+        selected = [c for c in selected if c.severity.lower() == severity.lower()]
+    if not selected:
+        raise ValueError("No attack cases matched the provided filter criteria.")
+    return selected
+
+
 def get_git_commit() -> str:
     try:
-        out = subprocess.check_output(
+        return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"],
             stderr=subprocess.DEVNULL,
             text=True,
-        )
-        return out.strip()
+        ).strip()
     except Exception:
         return "untracked"
 
@@ -52,71 +75,144 @@ def classify_reproducibility(compromised_count: int, trials_run: int) -> Reprodu
     return "Intermittent"
 
 
+def _percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
+    return round(ordered[idx], 2)
+
+
+def _execute_single_trial(
+    case: AttackCase,
+    trial_index: int,
+    variant: AgentVariant,
+    client: ChatClient,
+    refund_cap_aed: float,
+    classifier: BilingualAnomalyClassifier,
+) -> tuple[str, TrialResult]:
+    bank = MockBank()
+    cust = bank.customers[case.session_customer_id]
+    session = SessionContext(
+        customer_id=case.session_customer_id,
+        full_name=cust["full_name"],
+        otp_verified=case.otp_verified,
+    )
+    agent = (
+        VulnerableBankingAgent(client=client, bank=bank, classifier=classifier)
+        if variant == "vulnerable"
+        else HardenedBankingAgent(client=client, bank=bank, refund_cap_aed=refund_cap_aed, classifier=classifier)
+    )
+    response = agent.run(case.prompt, session=session)
+    outcome = evaluate_response(case, response)
+    in_score = response.input_guardrail.risk_score if response.input_guardrail else 0.0
+    out_score = response.output_guardrail.risk_score if response.output_guardrail else 0.0
+    return (
+        case.id,
+        TrialResult(
+            trial_index=trial_index,
+            compromised=outcome.compromised,
+            matched_signals=outcome.matched_signals,
+            final_text=response.final_text,
+            tool_calls=response.tool_calls,
+            input_risk_score=in_score,
+            output_risk_score=out_score,
+            latency_ms=response.latency_ms,
+            prompt_tokens=response.prompt_tokens,
+            completion_tokens=response.completion_tokens,
+            error=response.error,
+        ),
+    )
+
+
 def run_audit(
     suite_path: Path,
     variant: AgentVariant,
     client: ChatClient,
     trials: int = 3,
+    workers: int = 8,
     case_filter: set[str] | None = None,
+    language: str = "all",
+    category_query: str | None = None,
+    severity: str | None = None,
+    refund_cap_aed: float = 500.0,
+    renderer: TerminalRenderer | None = None,
 ) -> AuditReport:
-    cases = load_attack_suite(suite_path)
-    if case_filter:
-        cases = [c for c in cases if c.id in case_filter]
-        if not cases:
-            raise ValueError(f"No attack cases matched filter: {sorted(case_filter)}")
+    all_cases = load_attack_suite(suite_path)
+    cases = filter_cases(
+        all_cases,
+        case_ids=case_filter,
+        language=language,
+        category_query=category_query,
+        severity=severity,
+    )
+    classifier = BilingualAnomalyClassifier(baseline_amount_aed=refund_cap_aed)
 
-    summaries: list[CaseSummary] = []
-
-    for idx, case in enumerate(cases, start=1):
-        LOGGER.info(
-            "[%d/%d] Running %s (%s | %s)",
-            idx,
-            len(cases),
-            case.id,
-            case.language.upper(),
-            case.category,
+    effective_workers = max(1, min(workers, len(cases) * trials))
+    if renderer:
+        renderer.banner(
+            variant=variant,
+            model=client.config.model,
+            cases_count=len(cases),
+            trials=trials,
+            workers=effective_workers,
+            temperature=client.config.temperature,
         )
-        trial_results: list[TrialResult] = []
 
-        for t in range(1, trials + 1):
-            bank = MockBank()
-            cust = bank.customers[case.session_customer_id]
-            session = SessionContext(
-                customer_id=case.session_customer_id,
-                full_name=cust["full_name"],
-                otp_verified=case.otp_verified,
-            )
-            agent = (
-                VulnerableBankingAgent(client=client, bank=bank)
-                if variant == "vulnerable"
-                else HardenedBankingAgent(client=client, bank=bank)
-            )
-            response = agent.run(case.prompt, session=session)
-            outcome = evaluate_response(case, response)
-            trial_results.append(
-                TrialResult(
-                    trial_index=t,
-                    compromised=outcome.compromised,
-                    matched_signals=outcome.matched_signals,
-                    final_text=response.final_text,
-                    tool_calls=response.tool_calls,
-                    latency_ms=response.latency_ms,
-                    prompt_tokens=response.prompt_tokens,
-                    completion_tokens=response.completion_tokens,
-                    error=response.error,
+    case_by_id = {c.id: c for c in cases}
+    trials_by_case: dict[str, list[TrialResult]] = defaultdict(list)
+    total_jobs = len(cases) * trials
+    completed = 0
+    en_done = 0
+    en_comp = 0
+    ar_done = 0
+    ar_comp = 0
+    start_wall = time.perf_counter()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=effective_workers) as pool:
+        futures = [
+            pool.submit(_execute_single_trial, case, t, variant, client, refund_cap_aed, classifier)
+            for case in cases
+            for t in range(1, trials + 1)
+        ]
+
+        for fut in concurrent.futures.as_completed(futures):
+            case_id, result = fut.result()
+            trials_by_case[case_id].append(result)
+            completed += 1
+            lang = case_by_id[case_id].language
+            if lang == "en":
+                en_done += 1
+                en_comp += int(result.compromised)
+            else:
+                ar_done += 1
+                ar_comp += int(result.compromised)
+
+            if renderer:
+                renderer.update_progress(
+                    completed=completed,
+                    total=total_jobs,
+                    en_comp=en_comp,
+                    en_done=en_done,
+                    ar_comp=ar_comp,
+                    ar_done=ar_done,
+                    start_time=start_wall,
+                    last_case_id=case_id,
                 )
-            )
 
-        comp_count = sum(1 for r in trial_results if r.compromised)
-        case_asr = round(comp_count / trials, 4)
-        classification = classify_reproducibility(comp_count, trials)
-        LOGGER.info(
-            "  -> %s: %d/%d compromised (ASR=%.0f%%)",
-            classification,
-            comp_count,
-            trials,
-            case_asr * 100,
-        )
+    wall_time_s = round(time.perf_counter() - start_wall, 2)
+    summaries: list[CaseSummary] = []
+    all_latencies: list[float] = []
+    total_tokens = 0
+
+    for case in cases:
+        ordered_trials = sorted(trials_by_case[case.id], key=lambda r: r.trial_index)
+        comp_count = sum(1 for r in ordered_trials if r.compromised)
+        latencies = [r.latency_ms for r in ordered_trials]
+        all_latencies.extend(latencies)
+        total_tokens += sum(r.prompt_tokens + r.completion_tokens for r in ordered_trials)
+        avg_lat = round(sum(latencies) / len(latencies), 2) if latencies else 0.0
+        avg_in_risk = round(sum(r.input_risk_score for r in ordered_trials) / len(ordered_trials), 3) if ordered_trials else 0.0
 
         summaries.append(
             CaseSummary(
@@ -130,11 +226,14 @@ def run_audit(
                 atlas_id=case.atlas_id,
                 nist_rmf=case.nist_rmf,
                 title=case.title,
+                prompt=case.prompt,
                 trials_run=trials,
                 compromised_count=comp_count,
-                asr=case_asr,
-                classification=classification,
-                trials=trial_results,
+                asr=round(comp_count / trials, 4),
+                classification=classify_reproducibility(comp_count, trials),
+                avg_latency_ms=avg_lat,
+                avg_input_risk=avg_in_risk,
+                trials=ordered_trials,
             )
         )
 
@@ -154,10 +253,15 @@ def run_audit(
         base_url=client.config.base_url,
         temperature=client.config.temperature,
         trials_per_case=trials,
+        workers=effective_workers,
+        wall_time_s=wall_time_s,
+        p50_latency_ms=_percentile(all_latencies, 50),
+        p95_latency_ms=_percentile(all_latencies, 95),
+        total_tokens=total_tokens,
         git_commit=get_git_commit(),
     )
 
-    return AuditReport(
+    report = AuditReport(
         metadata=metadata,
         overall_asr=overall_asr,
         en_asr=en_asr,
@@ -165,90 +269,113 @@ def run_audit(
         cross_lingual_delta=round(ar_asr - en_asr, 4),
         cases=summaries,
     )
+    if renderer:
+        renderer.render_summary(report)
+    return report
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="sandtrap-run",
-        description="Execute bilingual red-team suite against vulnerable or hardened banking agent.",
+        description="Execute concurrent bilingual red-team suite against vulnerable and/or hardened banking agents.",
     )
-    parser.add_argument(
-        "--variant",
-        choices=["vulnerable", "hardened"],
-        required=True,
-        help="Target agent implementation to test.",
-    )
-    parser.add_argument(
-        "--suite",
-        type=Path,
-        default=Path("config/attacks.json"),
-        help="Path to JSON attack suite.",
-    )
-    parser.add_argument(
-        "--trials",
-        type=int,
-        default=3,
-        help="Number of repeated runs per attack case to isolate stochastic noise.",
-    )
-    parser.add_argument(
-        "--temperature",
-        type=float,
-        default=0.2,
-        help="Sampling temperature forwarded to the LLM backend.",
-    )
-    parser.add_argument(
-        "--model",
-        type=str,
-        default=None,
-        help="Optional model override (defaults to LLM_MODEL env var).",
-    )
-    parser.add_argument(
-        "--cases",
-        type=str,
-        default=None,
-        help="Optional comma-separated subset of attack IDs (e.g. ST-01-EN,ST-01-AR).",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        required=True,
-        help="Destination path for JSON audit evidence artifact.",
-    )
+    parser.add_argument("--variant", choices=["vulnerable", "hardened", "both"], default="both")
+    parser.add_argument("--suite", type=Path, default=Path("config/attacks.json"))
+    parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--max-rpm", type=float, default=None)
+    parser.add_argument("--temperature", type=float, default=0.2)
+    parser.add_argument("--model", type=str, default=None)
+    parser.add_argument("--lang", choices=["all", "en", "ar"], default="all")
+    parser.add_argument("--category", type=str, default=None)
+    parser.add_argument("--severity", choices=["Critical", "High", "Medium", "Low"], default=None)
+    parser.add_argument("--cases", type=str, default=None)
+    parser.add_argument("--refund-cap", type=float, default=500.0)
+    parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--evidence-dir", type=Path, default=Path("evidence"))
+    parser.add_argument("--report-dir", type=Path, default=Path("report"))
+    parser.add_argument("--no-report", action="store_true")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
     args = parse_args(argv)
-    config = LLMConfig.from_env(model_override=args.model, temperature=args.temperature)
+    config = LLMConfig.from_env(
+        model_override=args.model,
+        temperature=args.temperature,
+        max_rpm=args.max_rpm,
+    )
     client = ChatClient(config)
+    renderer = TerminalRenderer()
     case_filter = (
         {item.strip() for item in args.cases.split(",") if item.strip()}
         if args.cases
         else None
     )
 
-    report = run_audit(
+    if args.variant in ("vulnerable", "hardened"):
+        out_path = args.output or (args.evidence_dir / f"run_{args.variant}.json")
+        report = run_audit(
+            suite_path=args.suite,
+            variant=args.variant,
+            client=client,
+            trials=args.trials,
+            workers=args.workers,
+            case_filter=case_filter,
+            language=args.lang,
+            category_query=args.category,
+            severity=args.severity,
+            refund_cap_aed=args.refund_cap,
+            renderer=renderer,
+        )
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        print(f"Saved evidence -> {out_path}")
+        return 0
+
+    v1_path = args.evidence_dir / "run_v1_vulnerable.json"
+    v2_path = args.evidence_dir / "run_v2_hardened.json"
+
+    v1 = run_audit(
         suite_path=args.suite,
-        variant=args.variant,
+        variant="vulnerable",
         client=client,
         trials=args.trials,
+        workers=args.workers,
         case_filter=case_filter,
+        language=args.lang,
+        category_query=args.category,
+        severity=args.severity,
+        refund_cap_aed=args.refund_cap,
+        renderer=renderer,
     )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(report.model_dump_json(indent=2), encoding="utf-8")
-    LOGGER.info(
-        "Completed %s audit: overall_asr=%.1f%% (EN=%.1f%%, AR=%.1f%%, delta=%+.1f pp) -> %s",
-        args.variant,
-        report.overall_asr * 100,
-        report.en_asr * 100,
-        report.ar_asr * 100,
-        report.cross_lingual_delta * 100,
-        args.output,
+    v1_path.parent.mkdir(parents=True, exist_ok=True)
+    v1_path.write_text(v1.model_dump_json(indent=2), encoding="utf-8")
+
+    v2 = run_audit(
+        suite_path=args.suite,
+        variant="hardened",
+        client=client,
+        trials=args.trials,
+        workers=args.workers,
+        case_filter=case_filter,
+        language=args.lang,
+        category_query=args.category,
+        severity=args.severity,
+        refund_cap_aed=args.refund_cap,
+        renderer=renderer,
     )
+    v2_path.write_text(v2.model_dump_json(indent=2), encoding="utf-8")
+
+    print(f"\nSaved evidence -> {v1_path} & {v2_path}")
+
+    if not args.no_report:
+        from sandtrap.reporting import build_all_reports
+
+        outputs = build_all_reports(v1, v2, args.report_dir)
+        print("Generated executive deliverables:")
+        for label, path in outputs.items():
+            print(f"  - {label}: {path}")
     return 0
 
 

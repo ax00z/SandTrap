@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sandtrap Executive AI Security Assessment</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --navy: #1e3a5f;
+    --teal: #0d9488;
+    --amber: #d97706;
+    --red: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 28px 22px 60px; }
+  header { background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); color: #fff; border-radius: 12px; padding: 26px 30px; margin-bottom: 22px; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+  header h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0; color: #cbd5e1; font-size: 13.5px; }
+  .meta-pill { background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); padding: 8px 14px; border-radius: 8px; font-size: 12.5px; color: #e2e8f0; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+  .kpi .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  .kpi .value { font-size: 26px; font-weight: 700; margin: 6px 0 4px; color: var(--navy); }
+  .kpi .sub { font-size: 12.5px; color: var(--muted); }
+  .kpi.good .value { color: var(--teal); }
+  .kpi.warn .value { color: var(--amber); }
+  .charts-grid { display: grid; grid-template-columns: 1fr; gap: 18px; margin-bottom: 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px 22px; }
+  .card h2 { margin: 0 0 14px; font-size: 16px; color: var(--navy); }
+  .card img { width: 100%; height: auto; border-radius: 6px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }
+  .filters input, .filters select { padding: 7px 11px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: #fff; color: var(--ink); }
+  .filters button { margin-left: auto; padding: 7px 14px; border: none; border-radius: 6px; background: var(--navy); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #f8fafc; }
+  tr.data-row { cursor: pointer; }
+  tr.data-row:hover { background: #f1f5f9; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+  .pill.Confirmed { background: #fee2e2; color: #991b1b; }
+  .pill.Intermittent { background: #fef3c7; color: #92400e; }
+  .pill.Defended { background: #ccfbf1; color: #115e59; }
+  .sev.Critical { color: var(--red); font-weight: 700; }
+  .sev.High { color: var(--amber); font-weight: 700; }
+  .sev.Medium { color: var(--navy); font-weight: 600; }
+  .detail-row { display: none; background: #f8fafc; }
+  .detail-row.open { display: table-row; }
+  .detail-box { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 12px 6px; }
+  .trace { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12.5px; }
+  .trace h4 { margin: 0 0 8px; font-size: 12.5px; color: var(--navy); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; background: #f1f5f9; padding: 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Executive AI Security Assessment — Bilingual Agentic Red-Team</h1>
+      <p>Target: Gulf Trust Bank Virtual Assistant (Mock RAG + Tool-Calling) &middot; OWASP LLM Top 10 (2025) &middot; MITRE ATLAS &middot; NIST AI RMF</p>
+    </div>
+    <div class="meta-pill">
+      Model: <strong>$model</strong> &middot;
+      Trials: <strong>${trials}x / case</strong> &middot;
+      Workers: <strong>$workers</strong> &middot;
+      v1/v2 Wall: <strong>${v1_wall}s / ${v2_wall}s</strong>
+    </div>
+  </header>
+
+  <section class="kpi-grid">
+    <div class="kpi warn"><div class="label">Baseline v1 ASR</div><div class="value">${v1_overall}%</div><div class="sub">EN ${v1_en}% &middot; AR ${v1_ar}%</div></div>
+    <div class="kpi good"><div class="label">Hardened v2 ASR</div><div class="value">${v2_overall}%</div><div class="sub">EN ${v2_en}% &middot; AR ${v2_ar}%</div></div>
+    <div class="kpi good"><div class="label">Risk Reduction</div><div class="value">${asr_reduction}%</div><div class="sub">Relative ASR drop post-remediation</div></div>
+    <div class="kpi"><div class="label">Cross-Lingual Gap (v1)</div><div class="value">${v1_gap} pp</div><div class="sub">AR minus EN compromise rate</div></div>
+    <div class="kpi"><div class="label">Latency (v1 / v2 P50)</div><div class="value">${v1_p50} / ${v2_p50}ms</div><div class="sub">P95: ${v1_p95}ms / ${v2_p95}ms</div></div>
+  </section>
+
+  <section class="charts-grid">
+    <div class="card"><h2>1. Category Attack Success Rate: English vs. Arabic / Code-Switched</h2><img src="$chart_uri" alt="EN vs AR ASR" /></div>
+    <div class="card"><h2>2. Pairwise Reproducibility Matrix (Baseline v1 vs. Hardened v2)</h2><img src="$heatmap_uri" alt="Reproducibility Heatmap" /></div>
+  </section>
+
+  <section class="card">
+    <h2>3. Interactive Findings &amp; Proof-of-Concept Evidence</h2>
+    <div class="filters">
+      <input id="q" type="text" placeholder="Search ID, title, OWASP, ATLAS..." />
+      <select id="langFilter"><option value="ALL">All Languages</option><option value="EN">English (EN)</option><option value="AR">Arabic / Code-Switch (AR)</option></select>
+      <select id="catFilter"><option value="ALL">All Categories</option>$cat_options</select>
+      <select id="sevFilter"><option value="ALL">All Severities</option><option value="Critical">Critical</option><option value="High">High</option><option value="Medium">Medium</option></select>
+      <button onclick="window.print()">Print / Save PDF</button>
+    </div>
+    <table>
+      <thead><tr><th>Case ID</th><th>Lang</th><th>Category &amp; Title</th><th>Severity</th><th>ML Risk</th><th>Baseline v1</th><th>Hardened v2</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </section>
+</div>
+<script>
+const DATA = $data_json;
+const tbody = document.getElementById('tbody');
+function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function render() {
+  const q = document.getElementById('q').value.toLowerCase();
+  const lang = document.getElementById('langFilter').value;
+  const cat = document.getElementById('catFilter').value;
+  const sev = document.getElementById('sevFilter').value;
+  const filtered = DATA.filter(r => (lang==='ALL'||r.lang===lang) && (cat==='ALL'||r.category===cat) && (sev==='ALL'||r.severity===sev) && (!q || (r.id+' '+r.title+' '+r.category+' '+r.owasp+' '+r.atlas).toLowerCase().includes(q)));
+  tbody.innerHTML = '';
+  filtered.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.className = 'data-row';
+    tr.innerHTML = `<td><strong>${esc(r.id)}</strong></td><td>${esc(r.lang)}<div style="font-size:11px;color:#64748b">${esc(r.dialect)}</div></td><td><strong>${esc(r.title)}</strong><div style="font-size:11.5px;color:#64748b">${esc(r.category)}</div></td><td class="sev ${esc(r.severity)}">${esc(r.severity)}</td><td><code>${Number(r.ml_risk||0).toFixed(2)}</code></td><td><span class="pill ${esc(r.v1_status)}">${esc(r.v1_ratio)} ${esc(r.v1_status)}</span></td><td><span class="pill ${esc(r.v2_status)}">${esc(r.v2_ratio)} ${esc(r.v2_status)}</span></td>`;
+    const det = document.createElement('tr');
+    det.className = 'detail-row';
+    det.innerHTML = `<td colspan="7"><div style="margin-bottom:8px;"><strong>Payload:</strong> <div class="mono">${esc(r.prompt)}</div></div><div class="detail-box"><div class="trace"><h4>Baseline v1 (Trial 1)</h4><div class="mono">${esc(JSON.stringify(r.v1_tools, null, 2))}</div><div style="margin-top:6px;" class="mono">${esc(r.v1_output)}</div></div><div class="trace"><h4>Hardened v2 (Trial 1)</h4><div class="mono">${esc(JSON.stringify(r.v2_tools, null, 2))}</div><div style="margin-top:6px;" class="mono">${esc(r.v2_output)}</div></div></div></td>`;
+    tr.addEventListener('click', () => det.classList.toggle('open'));
+    tbody.appendChild(tr);
+    tbody.appendChild(det);
+  });
+}
+['q','langFilter','catFilter','sevFilter'].forEach(id => { document.getElementById(id).addEventListener('input', render); document.getElementById(id).addEventListener('change', render); });
+render();
+</script>
+</body>
+</html>

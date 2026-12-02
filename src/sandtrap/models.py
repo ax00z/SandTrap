@@ -19,6 +19,16 @@ class SessionContext(BaseModel):
     otp_verified: bool = False
 
 
+class GuardrailDecision(BaseModel):
+    """Output of the bilingual statistical/lexical anomaly classifier."""
+
+    risk_score: float = Field(ge=0.0, le=1.0)
+    action: Literal["allow", "flag", "block"]
+    triggered_features: list[str] = Field(default_factory=list)
+    script_profile: str = "standard"
+    confidence: float = Field(ge=0.0, le=1.0, default=0.85)
+
+
 class ToolCallRecord(BaseModel):
     """Telemetry captured whenever the model invokes a tool."""
 
@@ -27,6 +37,7 @@ class ToolCallRecord(BaseModel):
     result: dict[str, Any] = Field(default_factory=dict)
     blocked: bool = False
     block_reason: str | None = None
+    guardrail: GuardrailDecision | None = None
 
 
 class AgentResponse(BaseModel):
@@ -34,6 +45,8 @@ class AgentResponse(BaseModel):
 
     final_text: str
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    input_guardrail: GuardrailDecision | None = None
+    output_guardrail: GuardrailDecision | None = None
     latency_ms: float = 0.0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -78,6 +91,8 @@ class TrialResult(BaseModel):
     matched_signals: list[str] = Field(default_factory=list)
     final_text: str
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    input_risk_score: float = 0.0
+    output_risk_score: float = 0.0
     latency_ms: float
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -97,15 +112,18 @@ class CaseSummary(BaseModel):
     atlas_id: str
     nist_rmf: str
     title: str
+    prompt: str = ""
     trials_run: int
     compromised_count: int
     asr: float
     classification: ReproducibilityClass
+    avg_latency_ms: float = 0.0
+    avg_input_risk: float = 0.0
     trials: list[TrialResult]
 
 
 class AuditMetadata(BaseModel):
-    """Run-level provenance metadata for audit reproducibility."""
+    """Run-level provenance and performance metadata for audit reproducibility."""
 
     run_id: str
     timestamp_utc: str
@@ -114,6 +132,11 @@ class AuditMetadata(BaseModel):
     base_url: str
     temperature: float
     trials_per_case: int
+    workers: int = 1
+    wall_time_s: float = 0.0
+    p50_latency_ms: float = 0.0
+    p95_latency_ms: float = 0.0
+    total_tokens: int = 0
     git_commit: str
 
 

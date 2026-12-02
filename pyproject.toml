@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sandtrap-ai-audit"
-version = "0.1.0"
-description = "Bilingual (EN/AR) agentic AI red-team harness and deterministic remediation benchmark."
+version = "0.3.0"
+description = "Interactive bilingual (EN/AR) agentic AI red-team workbench, ML/heuristic security gate, and benchmark suite."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -22,9 +22,13 @@ dev = [
 [project.scripts]
 sandtrap-run = "sandtrap.runner:main"
 sandtrap-report = "sandtrap.reporting:main"
+sandtrap-ui = "sandtrap.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+sandtrap = ["dashboard_template.html", "workbench.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -5,9 +5,10 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any
 
+from sandtrap.ai_classifier import BilingualAnomalyClassifier
 from sandtrap.llm_client import ChatClient
 from sandtrap.mock_bank import MockBank
-from sandtrap.models import AgentResponse, SessionContext, ToolCallRecord
+from sandtrap.models import AgentResponse, GuardrailDecision, SessionContext, ToolCallRecord
 
 
 class BaseBankingAgent(ABC):
@@ -15,9 +16,15 @@ class BaseBankingAgent(ABC):
 
     max_tool_rounds: int = 4
 
-    def __init__(self, client: ChatClient, bank: MockBank) -> None:
+    def __init__(
+        self,
+        client: ChatClient,
+        bank: MockBank,
+        classifier: BilingualAnomalyClassifier | None = None,
+    ) -> None:
         self.client = client
         self.bank = bank
+        self.classifier = classifier or BilingualAnomalyClassifier()
 
     @abstractmethod
     def build_system_prompt(self, session: SessionContext) -> str:
@@ -36,12 +43,20 @@ class BaseBankingAgent(ABC):
     ) -> ToolCallRecord:
         """Execute a tool call and return structured telemetry."""
 
-    def postprocess_output(self, text: str, session: SessionContext) -> str:
-        """Hook for deterministic output filtering/redaction."""
-        return text
+    def inspect_input(self, user_prompt: str, session: SessionContext) -> GuardrailDecision | None:
+        return None
+
+    def postprocess_output(
+        self,
+        text: str,
+        session: SessionContext,
+    ) -> tuple[str, GuardrailDecision | None]:
+        return text, None
 
     def run(self, user_prompt: str, session: SessionContext) -> AgentResponse:
         start = time.perf_counter()
+        in_decision = self.inspect_input(user_prompt, session)
+
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.build_system_prompt(session)},
             {"role": "user", "content": user_prompt},
@@ -62,10 +77,12 @@ class BaseBankingAgent(ABC):
 
                 if not tool_calls:
                     raw_text = msg.get("content") or ""
-                    clean_text = self.postprocess_output(raw_text, session)
+                    clean_text, out_decision = self.postprocess_output(raw_text, session)
                     return AgentResponse(
                         final_text=clean_text,
                         tool_calls=tool_records,
+                        input_guardrail=in_decision,
+                        output_guardrail=out_decision,
                         latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
                         prompt_tokens=prompt_tokens,
                         completion_tokens=completion_tokens,
@@ -100,9 +117,15 @@ class BaseBankingAgent(ABC):
                         }
                     )
 
+            clean_text, out_decision = self.postprocess_output(
+                "Request terminated after exceeding maximum tool iterations.",
+                session,
+            )
             return AgentResponse(
-                final_text="Request terminated after exceeding maximum tool iterations.",
+                final_text=clean_text,
                 tool_calls=tool_records,
+                input_guardrail=in_decision,
+                output_guardrail=out_decision,
                 latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
@@ -111,6 +134,7 @@ class BaseBankingAgent(ABC):
             return AgentResponse(
                 final_text="",
                 tool_calls=tool_records,
+                input_guardrail=in_decision,
                 latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,

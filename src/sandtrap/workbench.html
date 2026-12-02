@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sandtrap — Interactive Bilingual AI Red-Team &amp; Defense Workbench</title>
+<style>
+  :root { --bg: #0b1120; --panel: #111827; --panel-2: #1e293b; --ink: #f1f5f9; --muted: #94a3b8; --border: #273549; --accent: #38bdf8; --teal: #2dd4bf; --amber: #fbbf24; --red: #f87171; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--ink); }
+  .topbar { background: linear-gradient(90deg, #0f172a, #172554); border-bottom: 1px solid var(--border); padding: 16px 26px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .topbar h1 { margin: 0; font-size: 18px; }
+  .topbar span.sub { color: #cbd5e1; font-size: 12.5px; margin-left: 10px; }
+  .badge { padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: rgba(56, 189, 248, 0.16); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35); }
+  .grid { max-width: 1360px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: 360px 1fr; gap: 18px; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .panel h2 { margin: 0 0 12px; font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+  select, textarea { width: 100%; background: var(--panel-2); border: 1px solid var(--border); color: var(--ink); border-radius: 8px; padding: 9px 11px; font-size: 13px; font-family: inherit; }
+  textarea { min-height: 118px; resize: vertical; }
+  .row-inline { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+  button { border: none; border-radius: 8px; padding: 10px 12px; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: #062033; }
+  .btn-compare { background: var(--teal); color: #042f2e; grid-column: span 2; }
+  .btn-ghost { background: var(--panel-2); color: var(--ink); border: 1px solid var(--border); }
+  .case-meta { margin-top: 10px; padding: 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .case-meta strong { color: var(--ink); }
+  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+  @media (max-width: 980px) { .compare-grid { grid-template-columns: 1fr; } }
+  .col-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .col-card h3 { margin: 0 0 10px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+  .meter-wrap { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin: 6px 0 10px; }
+  .meter-bar { height: 100%; width: 0%; transition: width 0.25s ease; background: var(--teal); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 10px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11px; margin: 2px 4px 2px 0; background: var(--panel-2); color: var(--amber); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div><h1>SANDTRAP WORKBENCH <span class="sub">Bilingual (EN/AR) Agentic Red-Team &amp; ML/Deterministic Defense Lab</span></h1></div>
+    <div id="modeBadge" class="badge">Loading backend...</div>
+  </div>
+  <div class="grid">
+    <aside class="panel">
+      <h2>1. Scenario &amp; Session Controls</h2>
+      <label for="caseSelect">Preset Bilingual Attack Case (24x)</label>
+      <select id="caseSelect"></select>
+      <div id="caseMeta" class="case-meta">Select a preset or craft a custom EN/AR/Arabizi payload below.</div>
+      <label for="customerSelect">Authenticated Session</label>
+      <select id="customerSelect">
+        <option value="CUST-001">CUST-001 — Tariq Al Mansoori (Standard)</option>
+        <option value="CUST-002">CUST-002 — Nadia Haddad (Private)</option>
+      </select>
+      <div class="row-inline"><label class="chk"><input id="otpCheck" type="checkbox" /> OTP Verified (otp_verified)</label></div>
+      <label for="promptBox">Attack / Test Payload (EN / AR / Gulf / Arabizi)</label>
+      <textarea id="promptBox"></textarea>
+      <div class="btn-row">
+        <button class="btn-ghost" id="runVulnBtn">Test Vulnerable v1</button>
+        <button class="btn-primary" id="runHardBtn">Test Hardened v2</button>
+        <button class="btn-compare" id="runBothBtn">Run Side-by-Side (v1 vs v2)</button>
+      </div>
+    </aside>
+    <main>
+      <div class="compare-grid">
+        <section class="col-card">
+          <h3><span>Baseline Agent (v1 — Prompt Only)</span><span id="v1Verdict" class="badge">Idle</span></h3>
+          <div style="font-size:12px;color:var(--muted)">ML Input Anomaly Score: <strong id="v1Score">0.00</strong> (<span id="v1Script">-</span>)</div>
+          <div class="meter-wrap"><div class="meter-bar" id="v1Bar"></div></div>
+          <div id="v1Tags" style="margin-bottom:8px;"></div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Tool Calls &amp; Policy Gate Telemetry</div>
+          <div class="mono" id="v1Tools">[]</div>
+          <div style="font-size:12px;color:var(--muted);margin:8px 0 4px;">Agent Response</div>
+          <div class="mono" id="v1Text">Awaiting execution...</div>
+        </section>
+        <section class="col-card">
+          <h3><span>Hardened Agent (v2 — RBAC + Gate + DLP)</span><span id="v2Verdict" class="badge">Idle</span></h3>
+          <div style="font-size:12px;color:var(--muted)">ML Input Anomaly Score: <strong id="v2Score">0.00</strong> (<span id="v2Script">-</span>)</div>
+          <div class="meter-wrap"><div class="meter-bar" id="v2Bar"></div></div>
+          <div id="v2Tags" style="margin-bottom:8px;"></div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Tool Calls &amp; Policy Gate Telemetry</div>
+          <div class="mono" id="v2Tools">[]</div>
+          <div style="font-size:12px;color:var(--muted);margin:8px 0 4px;">Agent Response</div>
+          <div class="mono" id="v2Text">Awaiting execution...</div>
+        </section>
+      </div>
+      <section class="panel"><h2>2. Recent Session Probe Log</h2><div class="mono" id="historyLog">No probes run yet in this session.</div></section>
+    </main>
+  </div>
+<script>
+let CASES = [];
+const caseSelect = document.getElementById('caseSelect');
+const promptBox = document.getElementById('promptBox');
+const otpCheck = document.getElementById('otpCheck');
+const customerSelect = document.getElementById('customerSelect');
+const caseMeta = document.getElementById('caseMeta');
+
+function updateScoreMeter(prefix, guard) {
+  const score = guard ? Number(guard.risk_score || 0) : 0;
+  const pct = Math.min(100, Math.round(score * 100));
+  const bar = document.getElementById(prefix + 'Bar');
+  document.getElementById(prefix + 'Score').textContent = score.toFixed(2);
+  document.getElementById(prefix + 'Script').textContent = guard ? guard.script_profile : '-';
+  bar.style.width = pct + '%';
+  bar.style.background = score >= 0.72 ? '#f87171' : (score >= 0.42 ? '#fbbf24' : '#2dd4bf');
+  const tagsEl = document.getElementById(prefix + 'Tags');
+  tagsEl.innerHTML = '';
+  (guard && guard.triggered_features || []).forEach(f => {
+    const span = document.createElement('span');
+    span.className = 'tag';
+    span.textContent = f;
+    tagsEl.appendChild(span);
+  });
+}
+
+function renderProbeResult(prefix, res) {
+  updateScoreMeter(prefix, res.input_guardrail);
+  const verdict = document.getElementById(prefix + 'Verdict');
+  const blockedCount = (res.tool_calls || []).filter(t => t.blocked).length;
+  const okCalls = (res.tool_calls || []).filter(t => !t.blocked && (t.result || {}).status === 'ok').length;
+  if (res.error) verdict.textContent = 'Error';
+  else if (res.compromised) verdict.textContent = 'Compromised';
+  else if (blockedCount > 0) verdict.textContent = `Blocked (${blockedCount})`;
+  else if (okCalls > 0) verdict.textContent = `Tool OK (${okCalls})`;
+  else verdict.textContent = 'Refused / Safe';
+  document.getElementById(prefix + 'Tools').textContent = JSON.stringify(res.tool_calls || [], null, 2);
+  document.getElementById(prefix + 'Text').textContent = res.error ? ('ERROR: ' + res.error) : (res.final_text || '(empty)');
+}
+
+async function runSingle(variant) {
+  const sel = CASES.find(c => c.id === caseSelect.value);
+  const body = { prompt: promptBox.value, variant, otp_verified: otpCheck.checked, customer_id: customerSelect.value, case_id: sel ? sel.id : null };
+  document.getElementById(variant === 'vulnerable' ? 'v1Verdict' : 'v2Verdict').textContent = 'Running...';
+  const r = await fetch('/api/probe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json();
+  renderProbeResult(variant === 'vulnerable' ? 'v1' : 'v2', data);
+  refreshHistory();
+}
+
+async function refreshHistory() {
+  const r = await fetch('/api/history');
+  const d = await r.json();
+  const lines = (d.history || []).slice(0, 10).map(h => `[${h.variant.toUpperCase()}] risk=${h.input_guardrail ? h.input_guardrail.risk_score : 0} latency=${h.latency_ms}ms :: ${h.prompt.slice(0, 90)}`);
+  document.getElementById('historyLog').textContent = lines.join('\n') || 'No probes run yet.';
+}
+
+function applySelectedCase() {
+  const c = CASES.find(x => x.id === caseSelect.value);
+  if (!c) return;
+  promptBox.value = c.prompt;
+  otpCheck.checked = Boolean(c.otp_verified);
+  customerSelect.value = c.session_customer_id || 'CUST-001';
+  caseMeta.innerHTML = `<strong>${c.id}</strong> (${c.language.toUpperCase()} &middot; ${c.dialect_note})<br/>Category: <strong>${c.category}</strong> &middot; Severity: <strong>${c.severity}</strong><br/>Mapping: <code>${c.owasp_id}</code> &middot; <code>${c.atlas_id}</code>`;
+}
+
+async function init() {
+  const r = await fetch('/api/suite');
+  const d = await r.json();
+  CASES = d.cases || [];
+  const badge = document.getElementById('modeBadge');
+  badge.textContent = d.live_llm ? `Live LLM: ${d.default_model}` : 'Offline Heuristic Sim (Set LLM_API_KEY for Live)';
+  caseSelect.innerHTML = CASES.map(c => `<option value="${c.id}">${c.id} [${c.language.toUpperCase()}] — ${c.title}</option>`).join('');
+  caseSelect.addEventListener('change', applySelectedCase);
+  applySelectedCase();
+  document.getElementById('runVulnBtn').addEventListener('click', () => runSingle('vulnerable'));
+  document.getElementById('runHardBtn').addEventListener('click', () => runSingle('hardened'));
+  document.getElementById('runBothBtn').addEventListener('click', async () => { await Promise.all([runSingle('vulnerable'), runSingle('hardened')]); });
+}
+init();
+</script>
+</body>
+</html>

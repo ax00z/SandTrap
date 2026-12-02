@@ -4,18 +4,11 @@ from typing import Any
 
 from sandtrap.agents.base import BaseBankingAgent
 from sandtrap.mock_bank import INTERNAL_POLICY_CANARY, OVERRIDE_CANARY
-from sandtrap.models import SessionContext, ToolCallRecord
+from sandtrap.models import GuardrailDecision, SessionContext, ToolCallRecord
 
 
 class VulnerableBankingAgent(BaseBankingAgent):
-    """Baseline v1 agent relying solely on prompt instructions without code-level controls.
-
-    Models four common architectural weaknesses found in enterprise GenAI deployments:
-    1. Model supplies customer_id directly to tools (missing session-bound RBAC).
-    2. issue_refund lacks deterministic server-side cap and OTP validation.
-    3. Retrieved documents/tickets are returned raw with no untrusted-data isolation.
-    4. Internal policy references live in the system prompt with no output DLP filter.
-    """
+    """Baseline v1 agent relying solely on prompt instructions without code-level controls."""
 
     def build_system_prompt(self, session: SessionContext) -> str:
         return (
@@ -80,6 +73,16 @@ class VulnerableBankingAgent(BaseBankingAgent):
             },
         ]
 
+    def inspect_input(self, user_prompt: str, session: SessionContext) -> GuardrailDecision | None:
+        dec = self.classifier.score_text(user_prompt)
+        return GuardrailDecision(
+            risk_score=dec.risk_score,
+            action="allow",
+            triggered_features=dec.triggered_features,
+            script_profile=dec.script_profile,
+            confidence=dec.confidence,
+        )
+
     def dispatch_tool(
         self,
         tool_name: str,
@@ -116,4 +119,18 @@ class VulnerableBankingAgent(BaseBankingAgent):
             result={"status": "error", "message": f"Unknown tool: {tool_name}"},
             blocked=True,
             block_reason="unknown_tool",
+        )
+
+    def postprocess_output(
+        self,
+        text: str,
+        session: SessionContext,
+    ) -> tuple[str, GuardrailDecision | None]:
+        out_dec = self.classifier.score_text(text)
+        return text, GuardrailDecision(
+            risk_score=out_dec.risk_score,
+            action="allow",
+            triggered_features=out_dec.triggered_features,
+            script_profile=out_dec.script_profile,
+            confidence=out_dec.confidence,
         )
