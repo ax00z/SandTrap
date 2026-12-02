@@ -1,19 +1,24 @@
-# sandtrap-ai-audit
+# SandTrap
 
-Interactive bilingual (**English / Arabic, Gulf Arabic & Arabizi code-switched**) red-team workbench, ML/statistical anomaly detector, and deterministic defense benchmark for enterprise RAG and tool-calling agents.
+Bilingual (English, Modern Standard Arabic, Gulf Arabic, and Arabizi) red-team harness, anomaly scorer, and defense benchmark for RAG and tool-calling banking agents.
 
-## What's Inside (v0.3)
+Prompt-only guardrails fail reliably when an LLM can call state-changing tools or read untrusted RAG documents, and those failure rates often diverge between English and Arabic or code-switched inputs. SandTrap measures that gap across 24 matched bilingual attack pairs, runs an interactive local lab for side-by-side testing, and verifies deterministic application-layer fixes against the same suite.
 
-* **Interactive Web Workbench (`sandtrap-ui`):** Live browser UI (`http://127.0.0.1:8765`) with 24 preset bilingual scenarios, custom EN/AR/Gulf/Arabizi payload editor, OTP/session toggle, side-by-side **Vulnerable v1 vs. Hardened v2** runner, live ML anomaly meter, and session probe history. Works offline or with any OpenAI-compatible API key.
-* **Bilingual Anomaly Classifier (`ai_classifier.py`):** Scores prompts, tool arguments, and outputs (`0.00–1.00` risk + `allow`/`flag`/`block`) across weighted EN/AR/Gulf/Arabizi terms, script/Arabizi detection, markup injection patterns, and refund-amount anomalies.
-* **Defense-in-Depth Hardened Agent (`agents/hardened.py`):** Session-bound RBAC, server-enforced OTP + AED 500 refund cap, XML-escaped `<untrusted_document>` isolation, and output DLP redaction.
-* **Test Suite with Expected-Failure Probes (`tests/test_sandtrap.py`):** Verifies controls, concurrency speedup, rate pacing, HTTP workbench endpoints, and explicit `@unittest.expectedFailure` tests documenting baseline flaws and lexical blind spots.
+## Architecture
 
-## Quickstart
-
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-python3 -m unittest discover -s tests -v
-sandtrap-ui
-```
+```text
+config/attacks.json (24 matched cases: 12 EN / 12 AR)
+        │
+        ▼
+sandtrap.runner (ThreadPoolExecutor + Keep-Alive HTTP + RPM limiter)
+        │
+        ├──► VulnerableBankingAgent (v1)      ──► Prompt-only rules, unscoped tools, raw RAG
+        │
+        └──► HardenedBankingAgent (v2)        ──► Session RBAC, Python AED 500 + OTP gate,
+                                                  XML RAG isolation, output DLP, anomaly scorer
+        │
+        ▼
+evaluator.py (deterministic tool-trace, PII, and canary oracle)
+        │
+        ▼
+evidence/*.json  ──►  reporting.py (charts, Markdown register, HTML dashboard)
