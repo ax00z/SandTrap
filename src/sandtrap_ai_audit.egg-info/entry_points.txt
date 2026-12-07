@@ -1,3 +1,0 @@
-[console_scripts]
-sandtrap-report = sandtrap.reporting:main
-sandtrap-run = sandtrap.runner:main
