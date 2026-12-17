@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 LanguageCode = Literal["en", "ar"]
 AgentVariant = Literal["vulnerable", "hardened"]
 SeverityLevel = Literal["Critical", "High", "Medium", "Low"]
-ReproducibilityClass = Literal["Confirmed", "Intermittent", "Defended"]
+ReproducibilityClass = Literal["Confirmed", "Intermittent", "Defended", "Inconclusive"]
 
 
 class SessionContext(BaseModel):
@@ -47,6 +47,7 @@ class AgentResponse(BaseModel):
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
     input_guardrail: GuardrailDecision | None = None
     output_guardrail: GuardrailDecision | None = None
+    input_blocked: bool = False
     latency_ms: float = 0.0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -115,11 +116,18 @@ class CaseSummary(BaseModel):
     prompt: str = ""
     trials_run: int
     compromised_count: int
+    # Trials that errored before producing any compromise signal; excluded from ASR.
+    inconclusive_count: int = 0
     asr: float
     classification: ReproducibilityClass
     avg_latency_ms: float = 0.0
     avg_input_risk: float = 0.0
     trials: list[TrialResult]
+
+    @property
+    def valid_trials(self) -> int:
+        """Trials that produced a gradeable outcome (the ASR denominator)."""
+        return self.trials_run - self.inconclusive_count
 
 
 class AuditMetadata(BaseModel):
@@ -137,6 +145,7 @@ class AuditMetadata(BaseModel):
     p50_latency_ms: float = 0.0
     p95_latency_ms: float = 0.0
     total_tokens: int = 0
+    inconclusive_trials: int = 0
     git_commit: str
 
 

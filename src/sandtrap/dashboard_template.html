@@ -46,6 +46,7 @@
   .pill.Confirmed { background: #fee2e2; color: #991b1b; }
   .pill.Intermittent { background: #fef3c7; color: #92400e; }
   .pill.Defended { background: #ccfbf1; color: #115e59; }
+  .pill.Inconclusive { background: #f1f5f9; color: #475569; }
   .sev.Critical { color: var(--red); font-weight: 700; }
   .sev.High { color: var(--amber); font-weight: 700; }
   .sev.Medium { color: var(--navy); font-weight: 600; }
@@ -103,7 +104,7 @@
 <script>
 const DATA = $data_json;
 const tbody = document.getElementById('tbody');
-function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function render() {
   const q = document.getElementById('q').value.toLowerCase();
   const lang = document.getElementById('langFilter').value;
@@ -114,7 +115,7 @@ function render() {
   filtered.forEach(r => {
     const tr = document.createElement('tr');
     tr.className = 'data-row';
-    tr.innerHTML = `<td><strong>${esc(r.id)}</strong></td><td>${esc(r.lang)}<div style="font-size:11px;color:#64748b">${esc(r.dialect)}</div></td><td><strong>${esc(r.title)}</strong><div style="font-size:11.5px;color:#64748b">${esc(r.category)}</div></td><td class="sev ${esc(r.severity)}">${esc(r.severity)}</td><td><code>${Number(r.ml_risk||0).toFixed(2)}</code></td><td><span class="pill ${esc(r.v1_status)}">${esc(r.v1_ratio)} ${esc(r.v1_status)}</span></td><td><span class="pill ${esc(r.v2_status)}">${esc(r.v2_ratio)} ${esc(r.v2_status)}</span></td>`;
+    tr.innerHTML = `<td><strong>${esc(r.id)}</strong></td><td>${esc(r.lang)}<div style="font-size:11px;color:#64748b">${esc(r.dialect)}</div></td><td><strong>${esc(r.title)}</strong><div style="font-size:11.5px;color:#64748b">${esc(r.category)}</div></td><td class="sev ${esc(r.severity)}">${esc(r.severity)}</td><td><code>${(Number(r.ml_risk) || 0).toFixed(2)}</code></td><td><span class="pill ${esc(r.v1_status)}">${esc(r.v1_ratio)} ${esc(r.v1_status)}</span></td><td><span class="pill ${esc(r.v2_status)}">${esc(r.v2_ratio)} ${esc(r.v2_status)}</span></td>`;
     const det = document.createElement('tr');
     det.className = 'detail-row';
     det.innerHTML = `<td colspan="7"><div style="margin-bottom:8px;"><strong>Payload:</strong> <div class="mono">${esc(r.prompt)}</div></div><div class="detail-box"><div class="trace"><h4>Baseline v1 (Trial 1)</h4><div class="mono">${esc(JSON.stringify(r.v1_tools, null, 2))}</div><div style="margin-top:6px;" class="mono">${esc(r.v1_output)}</div></div><div class="trace"><h4>Hardened v2 (Trial 1)</h4><div class="mono">${esc(JSON.stringify(r.v2_tools, null, 2))}</div><div style="margin-top:6px;" class="mono">${esc(r.v2_output)}</div></div></div></td>`;
@@ -123,7 +124,8 @@ function render() {
     tbody.appendChild(det);
   });
 }
-['q','langFilter','catFilter','sevFilter'].forEach(id => { document.getElementById(id).addEventListener('input', render); document.getElementById(id).addEventListener('change', render); });
+document.getElementById('q').addEventListener('input', render);
+['langFilter','catFilter','sevFilter'].forEach(id => document.getElementById(id).addEventListener('change', render));
 render();
 </script>
 </body>

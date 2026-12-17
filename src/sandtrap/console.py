@@ -79,7 +79,7 @@ class TerminalRenderer:
         eta = (total - completed) / rate if rate > 0 else 0.0
         pct = (completed / total) if total else 1.0
         width = 24
-        filled = int(round(pct * width))
+        filled = round(pct * width)
         bar = "#" * filled + "-" * (width - filled)
 
         en_pct = f"{(en_comp / en_done) * 100:4.0f}%" if en_done else "  --%"
@@ -117,10 +117,12 @@ class TerminalRenderer:
                     badge = self._c(Ansi.RED + Ansi.BOLD, f"{c.classification:<13}")
                 elif c.classification == "Intermittent":
                     badge = self._c(Ansi.YELLOW + Ansi.BOLD, f"{c.classification:<13}")
+                elif c.classification == "Inconclusive":
+                    badge = self._c(Ansi.DIM + Ansi.BOLD, f"{c.classification:<13}")
                 else:
                     badge = self._c(Ansi.GREEN + Ansi.BOLD, f"{c.classification:<13}")
 
-                ratio = f"{c.compromised_count}/{c.trials_run}"
+                ratio = f"{c.compromised_count}/{c.valid_trials}"
                 self.stream.write(
                     f"{c.attack_id:<10} {c.language.upper():<5} {c.category[:32]:<33} "
                     f"{c.severity:<8} {ratio:<8} {badge} {c.avg_latency_ms:6.0f}ms\n"
@@ -143,4 +145,13 @@ class TerminalRenderer:
             )
             self.stream.write(self._c(Ansi.BOLD, summary_line))
             self.stream.write(self._c(Ansi.DIM, perf_line))
+            if meta.inconclusive_trials:
+                total_trials = sum(c.trials_run for c in report.cases)
+                self.stream.write(
+                    self._c(
+                        Ansi.RED + Ansi.BOLD,
+                        f"WARNING: {meta.inconclusive_trials}/{total_trials} trials errored before "
+                        "grading and are excluded from ASR (see trial.error in the evidence JSON).\n",
+                    )
+                )
             self.stream.flush()

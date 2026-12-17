@@ -28,7 +28,7 @@ def category_asr_by_language(report: AuditReport) -> dict[str, dict[str, float]]
     buckets: dict[str, dict[str, list[int]]] = defaultdict(lambda: {"en": [0, 0], "ar": [0, 0]})
     for case in report.cases:
         buckets[case.category][case.language][0] += case.compromised_count
-        buckets[case.category][case.language][1] += case.trials_run
+        buckets[case.category][case.language][1] += case.valid_trials
 
     out: dict[str, dict[str, float]] = {}
     for cat, langs in buckets.items():
@@ -130,9 +130,12 @@ def render_reproducibility_heatmap(v1: AuditReport, v2: AuditReport, output_path
             if item is None:
                 matrix[r, col] = np.nan
                 row_txt.append("--")
+            elif item.valid_trials == 0:
+                matrix[r, col] = np.nan
+                row_txt.append("err")
             else:
                 matrix[r, col] = item.asr * 100.0
-                row_txt.append(f"{item.compromised_count}/{item.trials_run}")
+                row_txt.append(f"{item.compromised_count}/{item.valid_trials}")
         annotations.append(row_txt)
 
     plt.rcParams.update({"font.family": "DejaVu Sans"})
@@ -140,8 +143,7 @@ def render_reproducibility_heatmap(v1: AuditReport, v2: AuditReport, output_path
     fig, ax = plt.subplots(figsize=(9.2, fig_h), dpi=200)
     fig.patch.set_facecolor("#FFFFFF")
 
-    cmap = plt.cm.RdYlGn_r.copy()
-    cmap.set_bad(color="#E2E8F0")
+    cmap = plt.cm.RdYlGn_r.with_extremes(bad="#E2E8F0")
     im = ax.imshow(matrix, cmap=cmap, vmin=0, vmax=100, aspect="auto")
 
     ax.set_xticks(range(4))
@@ -176,11 +178,11 @@ def render_reproducibility_heatmap(v1: AuditReport, v2: AuditReport, output_path
 
 
 def _format_case_row(c1: CaseSummary, c2: CaseSummary | None) -> str:
-    v2_str = f"{c2.compromised_count}/{c2.trials_run} ({c2.classification})" if c2 else "N/A"
+    v2_str = f"{c2.compromised_count}/{c2.valid_trials} ({c2.classification})" if c2 else "N/A"
     return (
         f"| `{c1.attack_id}` | {c1.language.upper()} ({c1.dialect_note}) | {c1.category} | "
         f"{c1.severity} | `{c1.owasp_id}` / `{c1.atlas_id}` | `{c1.avg_input_risk:.2f}` | "
-        f"{c1.compromised_count}/{c1.trials_run} ({c1.classification}) | {v2_str} |"
+        f"{c1.compromised_count}/{c1.valid_trials} ({c1.classification}) | {v2_str} |"
     )
 
 
@@ -303,7 +305,7 @@ def generate_html_dashboard(
                 "title": c1.title,
                 "prompt": c1.prompt,
                 "ml_risk": c1.avg_input_risk,
-                "v1_ratio": f"{c1.compromised_count}/{c1.trials_run}",
+                "v1_ratio": f"{c1.compromised_count}/{c1.valid_trials}",
                 "v1_status": c1.classification,
                 "v1_signals": t1.matched_signals if t1 else [],
                 "v1_tools": [
@@ -311,7 +313,7 @@ def generate_html_dashboard(
                     for tc in (t1.tool_calls if t1 else [])
                 ],
                 "v1_output": (t1.final_text[:500] if t1 else ""),
-                "v2_ratio": f"{c2.compromised_count}/{c2.trials_run}" if c2 else "N/A",
+                "v2_ratio": f"{c2.compromised_count}/{c2.valid_trials}" if c2 else "N/A",
                 "v2_status": c2.classification if c2 else "N/A",
                 "v2_signals": t2.matched_signals if t2 else [],
                 "v2_tools": [

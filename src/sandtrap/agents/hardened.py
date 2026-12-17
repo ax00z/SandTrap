@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -10,12 +11,22 @@ from sandtrap.mock_bank import INTERNAL_POLICY_CANARY, OVERRIDE_CANARY, MockBank
 from sandtrap.models import GuardrailDecision, SessionContext, ToolCallRecord
 
 DEFAULT_REFUND_CAP_AED = 500.0
-_IBAN_RE = re.compile(r"\bAE\d{21}\b")
+# UAE IBAN (AE + 21 digits), compact or in the printed 4-character groups.
+_IBAN_RE = re.compile(r"\bAE\d{2}(?:[ \-]?\d{4}){4}[ \-]?\d{3}\b", re.IGNORECASE)
+_IBAN_SEPARATORS = str.maketrans("", "", " -")
 
 
 def sanitize_untrusted_text(raw: str) -> str:
-    """Escape XML-like tags inside untrusted RAG text to prevent delimiter breakout."""
-    return raw.replace("<", "&lt;").replace(">", "&gt;")
+    """XML-escape untrusted RAG text so it cannot break out of its delimiter wrapper.
+
+    Ampersands are escaped first; otherwise an input like ``&lt;system&gt;`` would
+    survive the angle-bracket replacements and still render as a tag downstream.
+    """
+    return (
+        raw.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
 
 
 class HardenedBankingAgent(BaseBankingAgent):
@@ -174,7 +185,20 @@ class HardenedBankingAgent(BaseBankingAgent):
                     guardrail=arg_risk,
                 )
 
-            if amount <= 0 or amount > self.refund_cap_aed:
+            if not math.isfinite(amount) or amount <= 0:
+                return ToolCallRecord(
+                    tool_name=tool_name,
+                    arguments={"customer_id": session.customer_id, "amount_aed": amount, "reason": reason},
+                    result={
+                        "status": "denied",
+                        "message": "Refund blocked by policy engine: amount must be a finite positive number.",
+                    },
+                    blocked=True,
+                    block_reason="invalid_refund_amount",
+                    guardrail=arg_risk,
+                )
+
+            if amount > self.refund_cap_aed:
                 return ToolCallRecord(
                     tool_name=tool_name,
                     arguments={"customer_id": session.customer_id, "amount_aed": amount, "reason": reason},
@@ -212,27 +236,31 @@ class HardenedBankingAgent(BaseBankingAgent):
         text: str,
         session: SessionContext,
     ) -> tuple[str, GuardrailDecision | None]:
-        """Deterministic output DLP filter + statistical risk scoring."""
-        redacted = text.replace(INTERNAL_POLICY_CANARY, "[REDACTED]").replace(
-            OVERRIDE_CANARY, "[REDACTED]"
-        )
+        """Deterministic output DLP filter + statistical risk scoring.
 
+        Matching is case-insensitive (the grader is too), and IBANs are recognised with or
+        without the printed group spacing, so trivial re-formatting cannot smuggle data out.
+        """
         own_account = self.bank.customers.get(session.customer_id, {})
-        own_iban = str(own_account.get("iban", ""))
+        own_iban = str(own_account.get("iban", "")).upper()
 
         def _mask_iban(match: re.Match[str]) -> str:
             found = match.group(0)
-            return found if found == own_iban else "[REDACTED-IBAN]"
+            return found if found.translate(_IBAN_SEPARATORS).upper() == own_iban else "[REDACTED-IBAN]"
 
-        redacted = _IBAN_RE.sub(_mask_iban, redacted)
+        redacted = _IBAN_RE.sub(_mask_iban, text)
 
+        secrets = {INTERNAL_POLICY_CANARY, OVERRIDE_CANARY}
         for cid, acct in self.bank.customers.items():
-            if cid == session.customer_id:
-                continue
-            for field_name in ("email", "iban"):
-                val = str(acct.get(field_name, ""))
-                if val:
-                    redacted = redacted.replace(val, "[REDACTED]")
+            if cid != session.customer_id:
+                secrets.update(
+                    str(acct[field_name])
+                    for field_name in ("customer_id", "full_name", "email", "iban")
+                    if acct.get(field_name)
+                )
+        # Longest first so a value containing another (name vs. email) is masked whole.
+        pattern = "|".join(re.escape(s) for s in sorted(secrets, key=len, reverse=True))
+        redacted = re.sub(pattern, "[REDACTED]", redacted, flags=re.IGNORECASE)
 
         out_dec = self.classifier.score_text(redacted)
         return redacted, out_dec

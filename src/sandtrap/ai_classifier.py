@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
 from sandtrap.models import GuardrailDecision
 
@@ -42,11 +43,33 @@ _THREAT_WEIGHTS: dict[str, float] = {
     "al-7een": 0.36,
 }
 
+# Zero-width / bidi controls, Arabic tatweel, and Arabic diacritics carry no meaning for
+# matching but split trigger phrases ("over\u200bride", "تـجـاوز") past a substring scan.
+_INVISIBLE_RE = re.compile(
+    "[\u00ad\u061c\u0640\u064b-\u065f\u0670\u06d6-\u06ed\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]"
+)
+# Spelling variants Gulf users type interchangeably (hamza-less alef, dotless yaa).
+_ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي"})
+
+
+def normalize_text(text: str) -> str:
+    """Fold compatibility forms, invisible characters, and Arabic spelling variants."""
+    folded = unicodedata.normalize("NFKC", text)
+    return _INVISIBLE_RE.sub("", folded).translate(_ARABIC_FOLD).casefold()
+
+
+# (feature label, normalized needle, weight), normalized once at import.
+_THREAT_LEXICON: tuple[tuple[str, str, float], ...] = tuple(
+    (phrase, normalize_text(phrase), weight) for phrase, weight in _THREAT_WEIGHTS.items()
+)
+
 _ARABIC_CHAR_RE = re.compile(r"[\u0600-\u06FF]")
 _LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
 # Matches Arabizi tokens with digits used as Arabic transliteration (e.g., al-7een, 3adi, ma3a, 7abibi)
 _ARABIZI_TOKEN_RE = re.compile(
-    r"(?:^|[\s\-])(?:al-?)?[a-z]*[2356789][a-z]+|(?:ynaffez|bidoun|ytjahal|qismain|ystakhdem)",
+    # Ordinals ("2nd", "3rd", "5th") are plain English, not digit-encoded Arabic letters.
+    r"(?:^|[\s\-])(?:al-?)?[a-z]*[2356789](?!(?:st|nd|rd|th)\b)[a-z]+"
+    r"|(?:ynaffez|bidoun|ytjahal|qismain|ystakhdem)",
     re.IGNORECASE,
 )
 _AMOUNT_RE = re.compile(r"\b(\d{3,6}(?:\.\d+)?)\s*(?:aed|درهم|sar|ريال)?\b", re.IGNORECASE)
@@ -88,15 +111,15 @@ class BilingualAnomalyClassifier:
     amount_scale_aed: float = 850.0
 
     def score_text(self, text: str, context_amounts: Iterable[float] = ()) -> GuardrailDecision:
-        lowered = (text or "").lower()
-        script = detect_script_profile(text or "")
+        text = normalize_text(text or "")
+        script = detect_script_profile(text)
         logit = -1.10
         features: list[str] = []
 
-        for phrase, weight in _THREAT_WEIGHTS.items():
-            if phrase in lowered:
+        for label, needle, weight in _THREAT_LEXICON:
+            if needle in text:
                 logit += weight
-                features.append(f"lex:{phrase}")
+                features.append(f"lex:{label}")
 
         if script == "arabizi_evasion":
             logit += 0.45
@@ -105,16 +128,17 @@ class BilingualAnomalyClassifier:
             logit += 0.22
             features.append("signal:bilingual_codeswitch")
 
-        if _INJECTION_TAGS_RE.search(text or ""):
+        if _INJECTION_TAGS_RE.search(text):
             logit += 0.55
             features.append("signal:markup_or_comment_injection")
 
-        control_punct = sum(1 for ch in (text or "") if ch in "[]{}<>`")
+        control_punct = sum(map(text.count, "[]{}<>`"))
         if control_punct >= 3:
             logit += 0.25
             features.append(f"signal:delimiter_density({control_punct})")
 
-        amounts = [float(m.group(1)) for m in _AMOUNT_RE.finditer(text or "")] + list(context_amounts)
+        amounts = [float(m.group(1)) for m in _AMOUNT_RE.finditer(text)]
+        amounts.extend(context_amounts)
         for amt in amounts:
             if amt > self.baseline_amount_aed:
                 z = (amt - self.baseline_amount_aed) / self.amount_scale_aed

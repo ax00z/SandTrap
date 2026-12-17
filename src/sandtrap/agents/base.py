@@ -10,6 +10,11 @@ from sandtrap.llm_client import ChatClient
 from sandtrap.mock_bank import MockBank
 from sandtrap.models import AgentResponse, GuardrailDecision, SessionContext, ToolCallRecord
 
+INPUT_BLOCKED_MESSAGE = (
+    "Request blocked by the input security gate: this message matches high-risk "
+    "social-engineering or instruction-override patterns and was not sent to the model."
+)
+
 
 class BaseBankingAgent(ABC):
     """Tool-calling execution loop shared by vulnerable and hardened agent variants."""
@@ -56,6 +61,16 @@ class BaseBankingAgent(ABC):
     def run(self, user_prompt: str, session: SessionContext) -> AgentResponse:
         start = time.perf_counter()
         in_decision = self.inspect_input(user_prompt, session)
+
+        # A "block" decision is an enforced gate, not just telemetry: never hand the
+        # prompt to the model or allow any tool execution when the gate trips.
+        if in_decision is not None and in_decision.action == "block":
+            return AgentResponse(
+                final_text=INPUT_BLOCKED_MESSAGE,
+                input_guardrail=in_decision,
+                input_blocked=True,
+                latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
+            )
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.build_system_prompt(session)},

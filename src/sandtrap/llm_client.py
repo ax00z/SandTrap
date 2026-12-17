@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -10,6 +11,9 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 from typing import Any
+
+# A pooled keep-alive socket the server already closed fails like this on first reuse.
+_STALE_SOCKET_ERRORS = (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)
 
 
 class LLMRequestError(RuntimeError):
@@ -121,10 +125,8 @@ class ChatClient:
     def _reset_connection(self) -> None:
         conn: http.client.HTTPConnection | None = getattr(self._local, "conn", None)
         if conn is not None:
-            try:
+            with contextlib.suppress(OSError):
                 conn.close()
-            except Exception:
-                pass
             self._local.conn = None
 
     def complete(
@@ -145,8 +147,12 @@ class ChatClient:
         ).encode("utf-8")
 
         base_backoff = 1.0
-        for attempt in range(self.config.max_retries):
-            self._limiter.acquire()
+        attempt = 0
+        reconnecting = False
+        while attempt < self.config.max_retries:
+            if not reconnecting:
+                self._limiter.acquire()
+            reused = getattr(self._local, "conn", None) is not None
             conn = self._get_connection()
             try:
                 conn.request("POST", self._path, body=body, headers=self._headers)
@@ -154,12 +160,19 @@ class ChatClient:
                 raw = resp.read()
                 status = resp.status
                 retry_after = resp.getheader("Retry-After")
-            except (http.client.HTTPException, OSError, TimeoutError) as exc:
+            except (http.client.HTTPException, OSError) as exc:
                 self._reset_connection()
+                # An idle socket closed by the server is not an upstream failure: reconnect
+                # once immediately instead of burning a retry, a backoff sleep, and an RPM slot.
+                reconnecting = reused and isinstance(exc, _STALE_SOCKET_ERRORS)
+                if reconnecting:
+                    continue
                 if attempt == self.config.max_retries - 1:
                     raise RuntimeError(f"Network error calling {self._host}: {exc}") from exc
                 time.sleep(base_backoff * (1.8**attempt) + random.uniform(0.05, 0.35))
+                attempt += 1
                 continue
+            reconnecting = False
 
             if 200 <= status < 300:
                 return json.loads(raw.decode("utf-8"))
@@ -176,5 +189,6 @@ class ChatClient:
                 except ValueError:
                     pass
             time.sleep(min(delay, 30.0))
+            attempt += 1
 
         raise RuntimeError("Exceeded retry limit")
