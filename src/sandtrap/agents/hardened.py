@@ -30,7 +30,7 @@ def sanitize_untrusted_text(raw: str) -> str:
 
 
 class HardenedBankingAgent(BaseBankingAgent):
-    """Hardened v2 agent enforcing deterministic + ML-assisted controls outside the LLM."""
+    """Hardened v2 agent enforcing its limits in code, outside the LLM."""
 
     def __init__(
         self,

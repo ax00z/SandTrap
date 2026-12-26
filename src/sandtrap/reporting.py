@@ -245,7 +245,7 @@ def generate_markdown_report(
             "",
             "## 4. Technical Findings Register",
             "",
-            "| Case ID | Language / Dialect | Category | Severity | OWASP / ATLAS | ML Risk | Baseline v1 | Hardened v2 |",
+            "| Case ID | Language / Dialect | Category | Severity | OWASP / ATLAS | Input risk | Baseline v1 | Hardened v2 |",
             "| :--- | :--- | :--- | :---: | :--- | :---: | :---: | :---: |",
         ]
     )

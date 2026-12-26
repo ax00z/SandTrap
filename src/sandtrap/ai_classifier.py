@@ -103,7 +103,7 @@ def _sigmoid(x: float) -> float:
 
 @dataclass
 class BilingualAnomalyClassifier:
-    """Statistical & lexical ML-inspired anomaly scorer for agent inputs, tool args, and outputs."""
+    """Weighted word list and pattern score for agent inputs, tool args, and outputs."""
 
     block_threshold: float = 0.72
     flag_threshold: float = 0.42
